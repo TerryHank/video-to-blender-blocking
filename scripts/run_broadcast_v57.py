@@ -19,7 +19,7 @@ def native(executable, args):
     return [executable,*args]
 
 
-def main():
+def main(version='5.7', repair_continuity=False):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video',type=Path)
     parser.add_argument('--runtime',type=Path,default=os.environ.get('VIDEO_TO_BLENDER_CONFIG'))
@@ -29,7 +29,8 @@ def main():
         parser.error('Set --runtime or VIDEO_TO_BLENDER_CONFIG.')
     cfg=json.loads(args.runtime.read_text(encoding='utf-8-sig'))
     src=args.video.resolve(strict=True)
-    out=(args.output or Path('outputs')/f'{src.stem}-skill-v57').resolve()
+    suffix=version.replace('.','')
+    out=(args.output or Path('outputs')/f'{src.stem}-skill-v{suffix}').resolve()
     work=out/'work'
     work.mkdir(parents=True,exist_ok=False)
     camera=work/'camera.json'
@@ -39,14 +40,21 @@ def main():
          cfg['vitpose_checkpoint'],evidence],work/'observation.log')
     cam=json.loads(camera.read_text())
     report=json.loads((evidence/'observation_report.json').read_text())
+    tracks=evidence/'tracks.json'
+    if repair_continuity:
+        repaired=evidence/'tracks_continuous.json'
+        run([sys.executable,'-u',PACKAGE/'repair_actor_continuity.py',src,camera,
+             evidence/'object_masks.zip',tracks,repaired,out/'actor_continuity.json'],work/'continuity.log')
+        tracks=repaired
+        report['continuity']=json.loads(tracks.read_text())['report']['continuity']
     count=len(cam['params'])
     if count!=report['processed_frames']:
         raise RuntimeError('Source solve and SAM do not cover the same timeline.')
     blender,ffmpeg=cfg['blender'],cfg['ffmpeg']
-    scene=out/'basketball_v57.blend'
-    clip=out/'basketball_v57.mp4'
+    scene=out/f'basketball_v{suffix}.blend'
+    clip=out/f'basketball_v{suffix}.mp4'
     run(native(blender,['-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
-                        '-P',PACKAGE/'build_scene.py','--',camera,evidence/'tracks.json',scene,
+                        '-P',PACKAGE/'build_scene.py','--',camera,tracks,scene,
                         '//work/render/frame_']),work/'build.log')
     render=work/'render'
     render.mkdir()
@@ -60,7 +68,7 @@ def main():
     with src.open('rb') as stream:
         digest=hashlib.file_digest(stream,'sha256').hexdigest()
     (out/'run_report.json').write_text(json.dumps({
-        'version':'5.7','input':src.name,'sha256':digest,'frames':count,'fps':cam['fps'],
+        'version':version,'input':src.name,'sha256':digest,'frames':count,'fps':cam['fps'],
         'camera':cam['report'],'motion':{k:v for k,v in report.items() if k not in ('actor_frame_ids','ball_frames')},
     },ensure_ascii=False,indent=2),encoding='utf-8')
 
