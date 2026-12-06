@@ -11,21 +11,25 @@ import sys
 PACKAGE = Path(__file__).resolve().parent
 
 
-def run(command, log):
+def run(command, log, env=None):
     with log.open('wb') as stream:
-        ret = subprocess.run([str(arg) for arg in command], stdout=stream, stderr=subprocess.STDOUT)
+        ret = subprocess.run([str(arg) for arg in command], stdout=stream, stderr=subprocess.STDOUT, env=env)
     if ret.returncode:
         raise RuntimeError(f'{log.stem} failed\n' + log.read_text(encoding='utf-8', errors='replace')[-3000:])
 
 
-def main(version="5.4", position_assisted=False):
+def main(version="5.4", position_assisted=False, sam21=False):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('video', type=Path, help='Original video')
     cli.add_argument('--output', type=Path, help='Destination for rendered media and editable Blender scene')
     cli.add_argument('--runtime', type=Path, help='Installation settings for models and Blender. Defaults to VIDEO_TO_BLENDER_CONFIG.')
     if position_assisted:
-        cli.add_argument('--position-model', choices=('detect','seg'), default='detect',
-                         help='Use YOLO Detect boxes or YOLO Seg silhouettes for person positions')
+        models = ('sam21','detect','seg') if sam21 else ('detect','seg')
+        cli.add_argument('--position-model', choices=models, default=models[0],
+                         help='Choose the person-position evidence model')
+    if sam21:
+        cli.add_argument('--sam-classes', nargs='+', help='Limit automatic SAM prompts to these detector classes')
+        cli.add_argument('--sam-prompts', type=Path, help='Optional labelled boxes from the original video')
     args = cli.parse_args()
     suffix = version.replace('.', '')
     source = args.video.resolve(strict=True)
@@ -43,8 +47,8 @@ def main(version="5.4", position_assisted=False):
     environment['YOLO_CONFIG_DIR'] = str(state / 'yolo-config')
     if config.get('pose_pythonpath'):
         environment['PYTHONPATH'] = os.pathsep.join(config['pose_pythonpath'])
-    def python_step(script, *arguments, log_name=None):
-        run([python,'-u',PACKAGE / script,*arguments], state / (log_name or f'{script}.log'))
+    def python_step(script, *arguments, log_name=None, env=None):
+        run([python,'-u',PACKAGE / script,*arguments], state / (log_name or f'{script}.log'), env=env)
     camera, pose, ball, tracks = (state / file for file in ('camera.json', 'pose.npy', 'ball.npy', 'tracks.json'))
     python_step('camera_v54.py',source,state)
     python_step('detect.py',source,config['pose_checkpoint'],pose,log_name='pose.log')
@@ -53,15 +57,33 @@ def main(version="5.4", position_assisted=False):
     if position_assisted:
         people = state / 'people.json'
         detection = config.get('person_detect_checkpoint', config['sports_ball_checkpoint'])
-        segmentation = config.get('person_seg_checkpoint') if args.position_model == 'seg' else None
-        if segmentation:
-            try:
-                python_step('observe_player_positions.py',source,segmentation,people,log_name='people-seg.log')
-            except RuntimeError as exc:
-                print(f'Segmentation unavailable. Using YOLO Detect. {exc}',flush=True)
-                segmentation = None
-        if not segmentation:
-            python_step('observe_player_positions.py',source,detection,people,log_name='people-detect.log')
+        if args.position_model=='sam21':
+            model = config.get('sam21_checkpoint')
+            if not model:
+                raise ValueError('Set sam21_checkpoint to a local SAM 2.1 Transformers snapshot.')
+            sam_environment = os.environ.copy()
+            extra_paths = [*config.get('sam_pythonpath',[]),*config.get('pose_pythonpath',[])]
+            if extra_paths:
+                sam_environment['PYTHONPATH'] = os.pathsep.join(extra_paths)
+            masks = output / 'object_segmentation'
+            sam_args = ['--detector',detection]
+            if args.sam_classes:
+                sam_args.extend(['--classes',*args.sam_classes])
+            if args.sam_prompts:
+                sam_args.extend(['--prompts',args.sam_prompts])
+            python_step('segment_objects_sam21.py',source,model,masks,*sam_args,
+                        log_name='sam21.log',env=sam_environment)
+            people = masks / 'people.json'
+        else:
+            segmentation = config.get('person_seg_checkpoint') if args.position_model == 'seg' else None
+            if segmentation:
+                try:
+                    python_step('observe_player_positions.py',source,segmentation,people,log_name='people-seg.log')
+                except RuntimeError as exc:
+                    print(f'Segmentation unavailable. Using YOLO Detect. {exc}',flush=True)
+                    segmentation = None
+            if not segmentation:
+                python_step('observe_player_positions.py',source,detection,people,log_name='people-detect.log')
         person_args = ['--people',people]
     python_step('tracks.py',camera,pose,ball,tracks,*person_args)
     python_step('ball_refine.py',source,camera,pose,ball,tracks)

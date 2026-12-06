@@ -5,7 +5,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from ultralytics import YOLO
 
 
 def silhouette_foot(polygon, box, width, height):
@@ -38,6 +37,7 @@ def silhouette_foot(polygon, box, width, height):
 
 
 def main():
+    from ultralytics import YOLO
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video',type=Path)
     parser.add_argument('weights',type=Path)
