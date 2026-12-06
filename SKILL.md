@@ -2,7 +2,7 @@
 name: video-to-blender-blocking
 description: Reconstruct an editable Blender scene, camera motion, and subject animation from a user-supplied reference video. Use for video-to-Blender matchmove, clay blocking, shot reconstruction, and frame-synchronous validation.
 metadata:
-  version: "5.1"
+  version: "5.2"
 ---
 
 # 参考视频反推 Blender
@@ -21,3 +21,5 @@ metadata:
 详见 [机位、结构、动作与精修](references/reconstruction-methods.md)、[Blender 装配](references/scene-interchange.md) 和 [重投影核验](references/reprojection-audit.md)。
 
 对于固定机位的 NBA 篮球转播，v5.1 的[原片重跑与镜头稳定核验](references/broadcast-v51.md)覆盖场线标定、逐帧姿态、小球缺测补查及全片同帧比较。
+
+广角篮球转播使用 [v5.2 深度定位与镜头复核](references/broadcast-v52.md)，对应脚本为 scripts/run_broadcast_v52.py。
