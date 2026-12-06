@@ -8,6 +8,7 @@ from scipy.sparse import lil_matrix
 from scipy.ndimage import gaussian_filter1d
 from camera import fit_relative, camera_matrix
 from rim_court_refine import hoop_rim
+from court_calibrate import rim_search
 
 CENTER=np.array([320.,180.])
 SCREEN=np.array([[x,y,1.] for x in (85.,320.,555.) for y in (80.,260.)])
@@ -16,8 +17,7 @@ def warp(h,xy):
     v=np.column_stack([xy,np.ones(len(xy))])@h.T
     return v[:,:2]/v[:,2:]
 
-def main():
-    video,state=Path(sys.argv[1]),Path(sys.argv[2])
+def solve(video, state, use_saved_rim_boxes=True):
     steps=np.load(state/'source_flow.npz')['H']
     total=len(steps)
     chain=[np.eye(3)]
@@ -47,7 +47,8 @@ def main():
     for q in quads:
         if np.linalg.norm(np.asarray(q['C'])-C)<16:
             add(q['frame'],q['xyz'],q['uv'],1.)
-    det=json.loads((state/'bodd_source.json').read_text())
+    det=json.loads((state/'bodd_source.json').read_text()) if use_saved_rim_boxes else None
+    rim_count=0
     cap=cv2.VideoCapture(str(video))
     rig=np.array([[-94*.3048/2+1.575,0.,3.048],[94*.3048/2-1.575,0.,3.048]])
     for f in range(total):
@@ -59,12 +60,23 @@ def main():
         ok,img=cap.retrieve()
         if not ok: raise RuntimeError(f)
         im=cv2.resize(img,(640,360),interpolation=cv2.INTER_AREA)
+        if det is None:
+            hsv=cv2.cvtColor(im,cv2.COLOR_BGR2HSV)
+            for k,pixel in enumerate(expected):
+                rim=rim_search(hsv,pixel)
+                if rim is not None and np.linalg.norm(rim-pixel)<24:
+                    add(f,rig[k:k+1],rim[None],.65)
+                    rim_count+=1
+            continue
         for d in det[str(f)]:
             if d['kind']!='hoop':continue
             r=hoop_rim(im,d)
             if r is None:continue
             k=int(np.argmin(np.linalg.norm(expected-r[0],axis=1)))
-            if np.linalg.norm(expected[k]-r[0])<100:add(f,rig[k:k+1],r[0][None],.9)
+            if np.linalg.norm(expected[k]-r[0])<100:
+                add(f,rig[k:k+1],r[0][None],.9)
+                rim_count+=1
+    cap.release()
     xyz,uv,ki,weight=map(np.asarray,(xyz,uv,ki,weight))
     m=len(knots)
     relative=chain[knots[1:]]@np.linalg.inv(chain[knots[:-1]])
@@ -108,4 +120,9 @@ def main():
     cam=dict(frames=total,mount=C.tolist(),L=94*.3048,B=50*.3048,lane_half=8*.3048,lane_length=19*.3048,
              tracks=[dict(frame=i,R=R[i].tolist(),t=E[i,:3,3].tolist(),f=K[i,0,0]) for i in range(total)])
     (state/'final_camera.json').write_text(json.dumps(cam,separators=(',',':')))
+    return dict(paint_frames=len(quads),rim_observations=rim_count,fitted_landmarks=len(ki),knots=m)
+
+def main():
+    solve(Path(sys.argv[1]),Path(sys.argv[2]))
+
 if __name__=='__main__': main()

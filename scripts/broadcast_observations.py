@@ -6,8 +6,7 @@ import numpy as np
 from camera import interframe
 from court_calibrate import observation, quad_hint
 
-def main():
-    video,state=Path(sys.argv[1]),Path(sys.argv[2])
+def observe(video, state):
     steps,support,size=interframe(str(video))
     S=np.diag([640/size[0],360/size[1],1.])
     steps=S@steps@np.linalg.inv(S)
@@ -27,5 +26,10 @@ def main():
             break
     (state/'court_observations.json').write_text(json.dumps(found))
     print('source paint observations',len(found),flush=True)
+    cap.release()
+    return found
+
+def main():
+    observe(Path(sys.argv[1]), Path(sys.argv[2]))
 
 if __name__=='__main__':main()
