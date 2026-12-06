@@ -7,6 +7,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import linear_sum_assignment
 
 from camera import HALF, SIDE, camera_matrix, project
+from player_position import match_people, observed_contact, smooth_movement
 
 def rays(uv, inv):
     return np.c_[uv, np.ones(len(uv))] @ inv.T
@@ -98,7 +99,7 @@ def assign(detections):
         tracks.pop(j)
     return [t for t in tracks if len(t) >= 12]
 
-def pose_block(track, cameras, inverses, c):
+def pose_block(track, cameras, inverses, c, position_rows=None, counts=None, height=None):
     observed=np.array(list(track))
     raw=np.array([track[f][2] for f in observed],dtype=float)
     boxes=np.array([track[f][4] for f in observed])
@@ -124,6 +125,31 @@ def pose_block(track, cameras, inverses, c):
         low=feet[np.argmax(feet[:,1])]
         foot=floor_at([low],c,inverses[f],.115)[0]
         ground[k]=foot
+    if position_rows is not None:
+        corrections = []
+        for f in observed:
+            _,_,pose,_,box = track[f]
+            feet=pose[[15,16]]
+            good=feet[:,2]>.46
+            if good.any():
+                pixel = feet[good,:2].mean(axis=0)
+            else:
+                pixel = np.array([(box[0]+box[2])*.5,box[3]-6])
+            base = floor_at([pixel],c,inverses[f],.115)[0]
+            contact,method=observed_contact(position_rows[f].get(tuple(box)),box,good.any(),pixel,height)
+            delta=np.zeros(2)
+            if contact is not None:
+                measured=floor_at([contact],c,inverses[f],.115)[0]
+                error=np.linalg.norm(measured-base)
+                if error<=.62:
+                    delta=measured[:2]-base[:2]
+                else:
+                    method='pose'
+            corrections.append(delta)
+            counts[method]+=1
+        corrections=np.array(corrections)
+        track_delta=np.array([np.interp(frames,observed,corrections[:,k]) for k in (0,1)]).T
+        ground[:,:2]+=gaussian_filter1d(track_delta,1.7,axis=0)
     ground=gaussian_filter1d(ground,1.1,axis=0)
     # A short-timescale support-depth estimate controls the scale. The lifted body
     # stays on the observed joint rays; its unseen limb depth remains approximate.
@@ -140,6 +166,8 @@ def pose_block(track, cameras, inverses, c):
         xyz=c+vec*(d+dz[:,None])
         xyz[[15,16],2]=np.maximum(xyz[[15,16],2],.07)
         world[k]=xyz
+    if position_rows is not None:
+        smooth_movement(world,valid)
     return frames, valid, world
 
 def find_ball(data, matrices, inverses, c, detected, width, height):
@@ -215,6 +243,7 @@ def main():
     cli.add_argument('poses')
     cli.add_argument('balls')
     cli.add_argument('output')
+    cli.add_argument('--people',help='YOLO Seg or Detect observations from the current video')
     args=cli.parse_args()
     with open(args.camera,encoding='utf-8') as f:
         cam=json.load(f)
@@ -226,10 +255,23 @@ def main():
     inv=np.linalg.inv(mats)
     found=[collect(*a,c,m,i,w,h) for a,m,i in zip(poses,mats,inv)]
     tracks=assign(found)
+    data=None
+    position_rows=None
+    counts=Counter()
+    if args.people:
+        with open(args.people,encoding='utf-8') as f:
+            data=json.load(f)
+        if len(data['frames'])!=len(poses):
+            raise ValueError('Position observations do not cover the same frames as pose detections')
+        position_rows=[]
+        for frame,extra in zip(poses,data['frames']):
+            boxes=frame[0]
+            matches=match_people(boxes,extra)
+            position_rows.append({tuple(boxes[i]):value for i,value in matches.items()})
     figures=[]
     live_counts=Counter()
     for i,t in enumerate(tracks,1):
-        fr,valid,xyz=pose_block(t,mats,inv,c)
+        fr,valid,xyz=pose_block(t,mats,inv,c,position_rows,counts,h)
         visible=fr[valid]
         live_counts.update(visible.tolist())
         jersey=float(np.median([np.mean(o[3]) for o in t.values()]))
@@ -239,6 +281,9 @@ def main():
     stats=dict(source_frames=len(poses), figure_tracks=len(tracks), median_people=float(np.median([live_counts[f] for f in range(len(poses))])),
                empty_frames=sum(live_counts[f]==0 for f in range(len(poses))), ball_observed=observed,
                ball_visible=len(ball), raw_ball_frames=sum(len(row[0])>0 for row in balls))
+    if data:
+        stats['position_model'] = data['weights']
+        stats['position_observations'] = dict(counts)
     with open(args.output,'w',encoding='utf-8') as f:
         json.dump(dict(figures=figures,ball=ball,report=stats),f,separators=(',',':'))
     print(stats,flush=True)
