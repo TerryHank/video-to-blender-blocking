@@ -10,6 +10,8 @@
 | --- | --- | --- | --- | --- |
 | v1 | 场地像素锚点、OpenCV 光流、SciPy 固定光心拟合 | Ultralytics YOLO Pose、COCO 球检测、球衣与速度关联、单目关节升三维 | 固定机位篮球的分步基线，生成 Blender 白模和蒙皮动作 | 分步执行 camera.py、detect.py、tracks.py、ball_refine.py、build_scene.py |
 | v2 | 按镜头恢复相机和结构，使用统一场景 JSON | 按原片观测选择跟踪与姿态模型，bpy 装配代理几何与动作 | 引入通用场景交换格式，适应移动机位、多镜头及非人主体 | build_blocking.py，先按该版说明从原片生成 recovered.json |
+| v2.1 | 延续场景 JSON，分别约束体育转播、移动场馆和多切镜动画 | 提示词描述人物身份、姿态、显隐与道具运动 | 增加《篮球》《赛场》《动物追击》三个案例的反推提示词 | [v2.1 使用方法](#v21-v22-案例提示词与相对深度) |
+| v2.2 | Depth Pro 2 先生成逐帧相对深度，再依原片地标逐镜对齐尺度 | 原片提供实例、姿态与接触证据，深度约束前后关系和回投位置 | 增加浮点深度、有效掩码、灰度图和深度预览视频 | [v2.2 使用方法](#v21-v22-案例提示词与相对深度) |
 | v3 | 通用相机与结构求解、静态点跨帧重投影 | 延续 v2 的主体和道具装配 | 加入 measure_reprojection.py，输出 P50、P90 和覆盖率 | build_blocking.py、measure_reprojection.py |
 | v4 | 延续 v3 的通用场景交换和重投影 | Blender 代理物体、父子层级、角色与道具动画 | 补充统一交付标准，核对全片、片尾、声音、文件及可编辑性 | 按 SKILL.md 和 delivery-standard.md 组织任务，再用 build_blocking.py 装配 |
 | v5 | 延续 v4，增加视频深度、焦距与尺度对齐 | PyTorch、PyAV、Apple depth_pro_2、Safetensors | 增加 Depth Pro 2 的按镜头滑窗推理，辅助遮挡、接触和局部关节深度 | infer_depth_pro2.py 加通用 Blender 装配 |
@@ -22,6 +24,9 @@
 | v5.7 | 延续原片场地相机求解 | SAM 2.1 图像与视频传播、ViTPose++ Small、场地约束、球颜色候选 | 篮球入口改用独立姿态模型；人物和球的分割与传播由 SAM 2.1 处理 | run_broadcast_v57.py |
 | v5.8 | 延续 v5.7 | 延续 SAM 2.1 与 ViTPose++，增加原片外观、掩码重叠和位置检查 | 增加重复片段合并和短时人物显隐修复，输出连续性报告 | run_broadcast_v58.py、repair_actor_continuity.py |
 | v6.0.0 | 复用 v5.6 的相机与姿态求解，转换到米制、Z 向上的 USD 坐标 | SAM 3.1 Multiplex 人物和球分割、YOLO Pose、短缺球轨重力弧线、Nucleus 资产、UsdSkel 动画 | 用 Kit 装配可编辑 USD，写入原机位与侧视机位，并逐帧验证显隐和依赖 | segment_sam31.py → reconstruct_broadcast.py → author_kit.py |
+| v7 | 原片静态地标、视差、Depth Pro 2 相对深度与多视角约束 | 按路线使用 SAM 3.1、姿态、轮廓与外部刚体或形变后端 | 加入十条重建路线的分工和同机位四栏对比 | [v7 使用方法](#v7-多路线重建与验收) |
+| v8 | 先确认真实切镜，每镜描述构图、运镜和场地空间 | 分镜提示词记录逐角色动作、朝向和场景物体 | 先形成可核对的全片及逐镜提示词，再由 Blender Skill 搭建 | [v8 使用方法](#v8-v81-逐镜提示词与深度证据) |
+| v8.1 | 在 v8 基础上按镜运行 Depth Pro 2，并量化取样区的深度比例 | 用原片提供角色语义、姿态和动作，深度约束站位与遮挡 | 增加数值深度、地面和深度顺序测量，并支持与 v8 同帧对比 | [v8.1 使用方法](#v8-v81-逐镜提示词与深度证据) |
 
 表中入口位于对应版本的 scripts/。v1–v5 的通用流程需要执行者依据原片恢复观测和场景参数。v5.1 起提供固定机位篮球转播的专用运行入口。
 
@@ -50,9 +55,48 @@ git switch --detach refs/tags/v5.7
 git switch -c work-v57 origin/v5.7
 ~~~
 
-可用版本为 v1、v2、v3、v4、v5、v5.1、v5.2、v5.3、v5.4、v5.5、v5.6、v5.7、v5.8 和 v6.0.0。main 是当前整合入口。
+可用版本为 v1、v2、v2.1、v2.2、v3、v4、v5、v5.1、v5.2、v5.3、v5.4、v5.5、v5.6、v5.7、v5.8、v6.0.0、v7、v8 和 v8.1。main 是当前整合入口。
 
-供 Codex 等代理使用时，将所选版本的仓库目录作为 Skill 安装。该目录根部的 SKILL.md 提供使用约定，references/ 提供数据格式和分支说明，scripts/ 提供运行脚本。Blender 版本的技能名为 video-to-blender-blocking，V6 的技能名为 video-to-omniverse-v6。
+供 Codex 等代理使用时，将所选版本的仓库目录作为 Skill 安装。安装目录名应与该版本根目录 SKILL.md 的 name 字段一致。v1 至 v5.8 使用 video-to-blender-blocking，v6.0.0、v7、v8、v8.1 依次使用 video-to-omniverse-v6、video-to-blender-v7、video-to-blender-v8、video-to-blender-v8-1。references/ 提供数据格式和分支说明，scripts/ 提供运行脚本。
+
+### v2.1 v2.2 案例提示词与相对深度
+
+在 v2.1 或 v2.2 中，先根据该版的 `references/case-prompts.md` 选择提示词，检查场线、静态地标、人物与道具。v2.2 需要 CUDA PyTorch、PyAV、NumPy、Pillow、safetensors、Depth Pro 2 源码及 L 权重，先执行深度提取。
+
+~~~bash
+python scripts/depth_pro2_relative.py source.mp4 DepthPro2/src weights/DepthPro2-L relative-output
+~~~
+
+两版都由执行者按原片求得相机、结构、动作和 `recovered.json`。装配命令在对应版本下运行。
+
+~~~bash
+blender -b --factory-startup --python-exit-code 1 --python scripts/build_blocking.py -- recovered.json scene.blend
+~~~
+
+### v7 多路线重建与验收
+
+切到 v7，按 `references/paths.md` 选择实际使用的后端。随附脚本负责 Depth Pro 2 相对深度和对比视频。相机、分割、资产重建与渲染由选择的路线完成，所需模型和外部工程按该路线配置。合成时给出原片试段、参考片、两路已渲染图像序列及试段的原片起始帧号。
+
+~~~bash
+python scripts/depth_pro2_relative.py source.mp4 DepthPro2/src weights/DepthPro2-L relative-output
+python scripts/compare_video.py clip.mp4 reference.mp4 rendered comparison.mp4 --start 602 --title V7
+~~~
+
+### v8 v8.1 逐镜提示词与深度证据
+
+切到所选版本。镜头扫描用 OpenCV 和 NumPy。复核候选切点后按 `references/shot-prompt.md` 写完整的 `shot_prompts.json`，校验后由 Blender Skill 建模和渲染。v8.1 还使用 CUDA PyTorch、Depth Pro 2 L 及每镜深度观测。
+
+~~~bash
+python scripts/scan_video.py source.mp4 review
+python scripts/check_prompts.py shot_prompts.json
+~~~
+
+以下两个入口位于 v8.1。MARKS_JSON 格式见该版 `references/depth-evidence.md`。
+
+~~~bash
+python scripts/infer_depth.py source.mp4 shot_prompts.json DepthPro2/src weights/DepthPro2-L depth
+python scripts/measure_depth.py depth shot_prompts.json MARKS_JSON measurements.json
+~~~
 
 ## 运行环境与素材
 
