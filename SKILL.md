@@ -1,11 +1,15 @@
 ---
 name: video-to-blender-blocking
 description: Reconstruct an editable Blender scene, camera motion, and subject animation from a user-supplied reference video. Use for video-to-Blender matchmove, clay blocking, shot reconstruction, and frame-synchronous validation.
+metadata:
+  version: "2.1"
 ---
 
-# 参考视频反推 Blender
+# 参考视频反推 Blender V2.1
 
 用户提供一段参考视频即可开始。视频提供构图、运镜、空间与动作证据；用户给出的尺寸、焦段、范围或现成标定可以用来加强约束。产物是可编辑的 `.blend`，含与源片对应的相机、场景、主体和动画。按用户需要输出同帧白模与对比视频。
+
+需要编写提示词、从单段原片开始重建，或用已有白模做同帧验收时，读 [通用主提示词和三个案例提示词](references/case-prompts.md)。按原片证据选择固定光心体育转播、移动机位场馆或多切镜动画。混合素材可逐镜选择。同一案例附带原片、白模和工程时，独立复现从原片取证，包内白模与工程用于冻结首版后的对照。用户已授权沿用某项解算时，记录沿用的数据与本次重新计算的部分。
 
 ## 通用反推流程
 
