@@ -1,20 +1,32 @@
 ---
-name: video-to-blender-v7
-description: Reconstruct editable Blender scenes and animation from original video and compare video-to-3D routes at matched cameras. Use for film-set matchmove, relative-depth geometry, instance alignment and synchronized render comparisons.
+name: video-to-blender-v8
+description: Recover full-clip and continuous-shot prompts from an original video, then use those prompts to build an editable Blender scene and a synchronized render. Use for video-to-prompt, shot boundaries, cinematography breakdown, prompt-driven blocking, or 原片逐镜反推提示词再搭 Blender.
 metadata:
-  version: "7.0"
+  version: "8.0"
 ---
 
-# 原片到可编辑 Blender 场景 V7
+# 原片逐镜反推提示词与 Blender 重建 V8
 
-以镜头和有稳定身份的实例为建模单位。原片提供摄影机、几何和动作线索。相对深度提供可见表面和遮挡线索。可编辑场景由摄影机、静态结构、刚体和可变形主体组成。
+使用原片确定镜头切换、构图、空间线索和动作。把提示词作为观察与建模之间的交付物。每个连续镜头都有覆盖从首帧到末帧的完整描述。
 
-1. **建立原片时间轴。** 记录源片哈希、帧号、帧率、PTS、硬切和音轨。分清固定光心变焦、平移和新镜头。跨镜复用资产时保持对象身份，坐标由共同地标决定。
-2. **求相机和相对深度。** 用 Depth Pro 2 输出深度图、浮点相对深度和有效掩码。相机从原片的稳定地标、视差及可信尺寸求解。组合使用视觉深度时，先把帧间相对深度用已观测的地面、墙线或稀疏地标统一比例。显隐和尺度来源随帧记录。
-3. **拆分并对齐物体。** 用 SAM 3.1、跨帧特征、姿态和轮廓建立实例。静态结构保持同一网格。刚体估计同一网格的六自由度轨迹。变形主体使用骨架或可重用的形变模型。以不同视角中的轮廓、结构边、地面接触和深度检验资产放置。遮挡后的低置信区间保留状态，实际遮挡由前景和当前相机产生。
-4. **用证据选择几何。** 有可对应边线的球门、篮架、道路和门框优先建独立实体。可访问的资产库能给出合适网格时，记录资产标识、尺度拟合和许可来源，逐物体调整。深度融合只填具备多帧支撑的表面，保留通道、门洞和轮廓处的空隙。生成的背侧和未观测形状标注依据。
-5. **复开和渲染验收。** 在 Blender 检查可编辑对象、相机内参、骨架、尺度与完整动画。保存原片求解结果后载入包内白模作为对照。输出原片、参考白模、重建原运镜和独立右移机位。验证帧数、原声和关键帧。评估近远地标、可见主体、穿插、遮挡、轮廓与误差尾部。
+## 1. 先确认剪辑
 
-按[十条路径与组合流程](references/paths.md)选择后端。流程型 Skill 用于布景、建模或验收。研究型工程按实际环境执行原生环节。对比报告记录使用的模型、生成的数据、共享先验、失败阶段和本次适用范围。
+- 记录输入哈希、源帧号、流帧率、显示时间戳、音轨和解码帧数。用 ffprobe 复核。VFR 以显示时间戳为时间依据并在交付中记录取样映射。
+- 执行 `python scripts/scan_video.py source.mp4 review`，查看 `cuts_*.jpg` 和 `timeline.jpg`。脚本依赖 OpenCV 与 NumPy，变化分数用于定位复核区间。
+- 逐个确认剪辑边界前后两侧。追摇、闪光、遮挡、失焦及加减速继续放在当前镜头，作为镜内节拍。相位突变、动作或视点有明确拼接时才开下一段。短镜头也保留。帧边界用左闭右开的 `[start,end)`。
+- 用已确认的边界加 `--cuts` 再采样开场、过渡和收尾。对难辨的交界加 `--around` 观察相邻帧。未发现切换的素材用一个覆盖全部帧的镜头。
 
-相对深度入口见[数据格式](references/relative-depth.md)。四栏图像序列和原声的合成与校验使用 `scripts/compare_video.py`。
+## 2. 在建立 Blender 对象前先写提示词
+
+- 给全片一段总体提示词。说明连续场景或空间关系、角色与行动目标、主要道具、风格、光线以及剪辑节奏。
+- 每镜一段可独立使用的连续提示词。写明原片帧区间和时间、开场构图、动作与物体、末帧构图和剪接关系。人物按身份写脚步、躯干、手、头和视线的可见变化，特别注明与道具的抓握、释放和遮挡。物体按画面位置和前中远景写明轮廓、材质、朝向及是否随动作改变。
+- 给每镜单独写运镜。描述开场机高、朝向、远近景别，镜内的推拉、摇移、升降、跟随、抖动、滚转和结束构图。使用地标与前后景视差来支持位移。没有足够证据时，以画面变化描述景别与焦距的不确定性。给主要动作和运镜变化附原片帧号。
+- 在同一份数据中写可建模的转译。提供地物和角色 ID、相对尺寸和站位、角色起中末状态、相机锚点、遮挡顺序。区分画面观察、由观察估计的尺寸/移动，以及构造背侧时的设计假设。
+- 按[提示词文件约定](references/shot-prompt.md)写机器可读数据与人读稿。用 `scripts/check_prompts.py` 校验镜头连续覆盖和节拍顺序。
+
+## 3. 使用 Blender Skill 搭建
+
+- 用 blender-core 路由到 scene-setup、animation、rendering 和 asset-qa。以分镜提示词的地物与动作锚点建立可编辑网格、独立摄影机和动画。在道具、角色根和相机中记录对应镜头 ID。共享角色有固定资产 ID 及一致尺寸。源片用于先前观察和之后的审片。
+- 始末姿态、运动方向、接地、近远物体遮挡和光线关系优先。切换点绑定明确相机。看不见的背侧采用可编辑的构造形状，并记录假设。
+- 先看各镜头首中末与切前后的实际合成，修复错用相机、穿地、夹在镜头后的主体和丢帧。使用源音轨。使用 FFmpeg/ffprobe 的环境里，`python scripts/compare_video.py source.mp4 shot_prompts.json frames deliver` 将 `v8_0001.png` 起的 Blender 图像序列与原片同帧拼接。多个机位分别显式指定并验证差异。
+- 保存逐镜提示词及全片提示词、可编辑工程、对比视频和核验记录。报告真实镜头数、输出帧数、音轨和画面限制。
