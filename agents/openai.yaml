@@ -1,4 +1,0 @@
-interface:
-  display_name: "视频反推 Omniverse V6"
-  short_description: "从原片重建可编辑的 Omniverse 4D 场景"
-  default_prompt: "用 $video-to-omniverse-v6 从原片反推 4D 场景，发布到 Nucleus 并核对原机位。"

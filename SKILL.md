@@ -1,24 +1,20 @@
 ---
-name: video-to-omniverse-v6
-description: Turn original footage into an editable Omniverse 4D USD scene. Use for video camera and action recovery, Nucleus asset search and placement, animated USD authoring in Kit, and same-frame validation. Includes a runnable fixed-camera basketball branch.
+name: video-to-blender-v7
+description: Reconstruct editable Blender scenes and animation from original video and compare video-to-3D routes at matched cameras. Use for film-set matchmove, relative-depth geometry, instance alignment and synchronized render comparisons.
 metadata:
-  version: "6.0"
+  version: "7.0"
 ---
 
-# 原片反推 Omniverse V6
+# 原片到可编辑 Blender 场景 V7
 
-从原视频恢复机位、可见主体和运动，以 Omniverse Kit 与 OpenUSD 装配可编辑时间轴。工作分为原片观测、资产检索与配准、USD 装配、同帧验证。模型权重和资产库属于运行环境。
+以镜头和有稳定身份的实例为建模单位。原片提供摄影机、几何和动作线索。相对深度提供可见表面和遮挡线索。可编辑场景由摄影机、静态结构、刚体和可变形主体组成。
 
-1. 读原片的帧率、时间戳、镜头切点和音轨，记录原片 SHA256。固定光心、摇移或变焦的标准 NBA 场地用 [篮球重建](references/broadcast.md)。移动机位或多切镜按镜头解相机，优先追踪静态结构，按视差和已知尺寸定尺度。
-2. 用原片姿态、SAM 3.1 Multiplex 实例掩码、像素位置和外观关联同一人。人物和球的分割均用 SAM 3.1。落脚用可见接触和场地平面约束。深度可补充前后关系，长遮挡和镜头外的轨迹保持未观测状态。独立求球轨，区分图像候选、插值和未解帧。
-3. 在用户指定的 Nucleus 资产范围内用 USD Search 做文本或图文检索，记录入选 URI 和原片依据。按地面、篮圈和其他可见基准确定比例、朝向与位置。
-4. 在 Kit 输出可编辑 OpenUSD。场景资产保留 Nucleus 引用，人物用 UsdSkel 动画，球和相机保留独立关键帧。视频第 0 帧映射为 USD 第 1 帧。对晚于首帧出现的轨迹，在首帧写入显式隐藏采样。USD 会向前沿用第一个时间采样，默认隐藏值无法阻止这个现象。
-5. 重开 USD，核对依赖、每条轨迹的逐帧显隐、球的覆盖范围和两路相机。按原片相机对照场线、人物数量、落脚和球的轨迹。按请求提供可换视角预览和带原声的同步对比。只在复开、播放或实际画面通过的层级上报告结果。
+1. **建立原片时间轴。** 记录源片哈希、帧号、帧率、PTS、硬切和音轨。分清固定光心变焦、平移和新镜头。跨镜复用资产时保持对象身份，坐标由共同地标决定。
+2. **求相机和相对深度。** 用 Depth Pro 2 输出深度图、浮点相对深度和有效掩码。相机从原片的稳定地标、视差及可信尺寸求解。组合使用视觉深度时，先把帧间相对深度用已观测的地面、墙线或稀疏地标统一比例。显隐和尺度来源随帧记录。
+3. **拆分并对齐物体。** 用 SAM 3.1、跨帧特征、姿态和轮廓建立实例。静态结构保持同一网格。刚体估计同一网格的六自由度轨迹。变形主体使用骨架或可重用的形变模型。以不同视角中的轮廓、结构边、地面接触和深度检验资产放置。遮挡后的低置信区间保留状态，实际遮挡由前景和当前相机产生。
+4. **用证据选择几何。** 有可对应边线的球门、篮架、道路和门框优先建独立实体。可访问的资产库能给出合适网格时，记录资产标识、尺度拟合和许可来源，逐物体调整。深度融合只填具备多帧支撑的表面，保留通道、门洞和轮廓处的空隙。生成的背侧和未观测形状标注依据。
+5. **复开和渲染验收。** 在 Blender 检查可编辑对象、相机内参、骨架、尺度与完整动画。保存原片求解结果后载入包内白模作为对照。输出原片、参考白模、重建原运镜和独立右移机位。验证帧数、原声和关键帧。评估近远地标、可见主体、穿插、遮挡、轮廓与误差尾部。
 
-## 工具分工
+按[十条路径与组合流程](references/paths.md)选择后端。流程型 Skill 用于布景、建模或验收。研究型工程按实际环境执行原生环节。对比报告记录使用的模型、生成的数据、共享先验、失败阶段和本次适用范围。
 
-- **Kit 或无窗口 Kit SDK** 执行场景装配与复核。用户限制桌面操作时，使用无窗口入口。
-- **官方 Kit MCP 和 USD Code MCP** 查询 API、扩展和例程。**USD Search** 检索资产。已有检索结果可以复用，交付时注明来源。
-- **社区 `omniverse-mcp` 加 `ovmcp.bridge`** 可对已连接的 Kit 读取场景、开工程和取视口。只在已部署并实际握手的环境把它作为验证工具。对用户指定的现有会话，先核对打开的场景。
-
-复用旧相机、轨迹、深度或场地配准时，记录对应来源。用从本次原片重新生成的中间数据来验证独立重建。
+相对深度入口见[数据格式](references/relative-depth.md)。四栏图像序列和原声的合成与校验使用 `scripts/compare_video.py`。
