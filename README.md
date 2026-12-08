@@ -27,6 +27,7 @@
 | v7 | 原片静态地标、视差、Depth Pro 2 相对深度与多视角约束 | 按路线使用 SAM 3.1、姿态、轮廓与外部刚体或形变后端 | 加入十条重建路线的分工和同机位四栏对比 | [v7 使用方法](#v7-多路线重建与验收) |
 | v8 | 先确认真实切镜，每镜描述构图、运镜和场地空间 | 分镜提示词记录逐角色动作、朝向和场景物体 | 先形成可核对的全片及逐镜提示词，再由 Blender Skill 搭建 | [v8 使用方法](#v8-v81-逐镜提示词与深度证据) |
 | v8.1 | 在 v8 基础上按镜运行 Depth Pro 2，并量化取样区的深度比例 | 用原片提供角色语义、姿态和动作，深度约束站位与遮挡 | 增加数值深度、地面和深度顺序测量，并支持与 v8 同帧对比 | [v8.1 使用方法](#v8-v81-逐镜提示词与深度证据) |
+| v8.2 | 在 v8.1 基础上用静态地标精修局部相机旋转，并用留出点复核投影 | 延续原片人物轨迹和深度定位流程 | 增加逐帧相机精修，以及 Blender 原运镜与右移机位动画 | [v8.2 使用方法](#v82-运镜精修) |
 
 表中入口位于对应版本的 scripts/。v1–v5 的通用流程需要执行者依据原片恢复观测和场景参数。v5.1 起提供固定机位篮球转播的专用运行入口。
 
@@ -55,9 +56,9 @@ git switch --detach refs/tags/v5.7
 git switch -c work-v57 origin/v5.7
 ~~~
 
-可用版本为 v1、v2、v2.1、v2.2、v3、v4、v5、v5.1、v5.2、v5.3、v5.4、v5.5、v5.6、v5.7、v5.8、v6.0.0、v7、v8 和 v8.1。main 是当前整合入口。
+可用版本为 v1、v2、v2.1、v2.2、v3、v4、v5、v5.1、v5.2、v5.3、v5.4、v5.5、v5.6、v5.7、v5.8、v6.0.0、v7、v8、v8.1 和 v8.2。main 是当前整合入口。
 
-供 Codex 等代理使用时，将所选版本的仓库目录作为 Skill 安装。安装目录名应与该版本根目录 SKILL.md 的 name 字段一致。v1 至 v5.8 使用 video-to-blender-blocking，v6.0.0、v7、v8、v8.1 依次使用 video-to-omniverse-v6、video-to-blender-v7、video-to-blender-v8、video-to-blender-v8-1。references/ 提供数据格式和分支说明，scripts/ 提供运行脚本。
+供 Codex 等代理使用时，将所选版本的仓库目录作为 Skill 安装。安装目录名应与该版本根目录 SKILL.md 的 name 字段一致。v1 至 v5.8 使用 video-to-blender-blocking，v6.0.0、v7、v8、v8.1、v8.2 依次使用 video-to-omniverse-v6、video-to-blender-v7、video-to-blender-v8、video-to-blender-v8-1、video-to-blender-v8-2。references/ 提供数据格式和分支说明，scripts/ 提供运行脚本。
 
 ### v2.1 v2.2 案例提示词与相对深度
 
@@ -96,6 +97,15 @@ python scripts/check_prompts.py shot_prompts.json
 ~~~bash
 python scripts/infer_depth.py source.mp4 shot_prompts.json DepthPro2/src weights/DepthPro2-L depth
 python scripts/measure_depth.py depth shot_prompts.json MARKS_JSON measurements.json
+~~~
+
+### v8.2 运镜精修
+
+切到 `refs/tags/v8.2`。准备同一原片的逐帧相机解和静态地标观测，文件格式见该版本的 `references/camera-refinement.md`。使用 NumPy 环境求解局部旋转，再用 Blender 将精修相机写入可编辑工程。右移量按场景世界坐标单位计算。
+
+~~~bash
+python scripts/refine_motion.py initial.npz marks.json refined.npz refinement.json
+blender -b existing.blend --python-exit-code 1 -P scripts/bake_blender_camera.py -- refined.npz result.blend --right-meters 3
 ~~~
 
 ## 运行环境与素材
